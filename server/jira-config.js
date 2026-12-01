@@ -127,8 +127,8 @@ function fixedTodayClause() {
 function buildBaseJqlParts() {
   var parts = [
     projectJql(),
-    // Sub-task uses the same defect log + bug tracker pipeline as Bug
-    'issuetype in (Bug, "Sub-task")',
+    // Company-managed boards use "Sub-task"; team-managed boards (POR) use "Subtask"
+    'issuetype in (Bug, "Sub-task", Subtask)',
     defectReporterJql(),
   ];
   if (TEXT_FILTER) parts.push('(' + TEXT_FILTER + ')');
