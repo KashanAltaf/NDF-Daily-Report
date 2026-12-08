@@ -1427,7 +1427,156 @@ function alignPageOneColumns(root){
 }
 
 function alignExportPageOneColumnBottoms(root){
+  if(root && root.querySelector && root.querySelector('[data-outlook-twocol="1"]')){
+    alignOutlookPageOneColumns(root);
+    return;
+  }
   alignPageOneColumns(root);
+}
+
+/** Outlook keeps real line boxes and drops row height and extra cell padding. */
+function alignOutlookPageOneColumns(root){
+  var exec = root.querySelector('#tblExecSummary');
+  var tracker = root.querySelector('#tbl33');
+  var scope = root.querySelector('#scopePanel');
+  var blockers = root.querySelector('#blockersPanel');
+  if(!exec || !tracker || !scope || !blockers) return;
+
+  var measureStyle = document.createElement('style');
+  measureStyle.setAttribute('data-outlook-measure', '1');
+  measureStyle.textContent = getOutlookExportStyles();
+  document.head.appendChild(measureStyle);
+
+  [exec, tracker].forEach(function(tbl){
+    tbl.style.height = '';
+    tbl.style.minHeight = '';
+    tbl.removeAttribute('height');
+    [].forEach.call(tbl.rows, function(tr){
+      tr.style.height = '';
+      tr.removeAttribute('height');
+      tr.removeAttribute('data-align-extra');
+      [].forEach.call(tr.cells, function(td){
+        td.style.height = '';
+        td.style.minHeight = '';
+        td.removeAttribute('height');
+        var old = td.querySelector('span.outlook-align-spacer');
+        if(old && old.parentNode) old.parentNode.removeChild(old);
+        if(td.hasAttribute('data-pad-base')){
+          var pad = td.getAttribute('data-pad-base').split(',');
+          td.style.padding = (pad[0] || 0) + 'px ' + (pad[1] || 0) + 'px ' + (pad[2] || 0) + 'px ' + (pad[3] || 0) + 'px';
+          td.removeAttribute('data-pad-base');
+        }
+        td.style.lineHeight = '1.35';
+      });
+    });
+    tbl.style.lineHeight = '1.35';
+  });
+
+  root.querySelectorAll('#scopePanel, #blockersPanel, .scope-point, .blocker-point').forEach(function(el){
+    el.style.setProperty('display', 'table', 'important');
+    el.style.setProperty('border-collapse', 'collapse', 'important');
+  });
+  root.querySelectorAll('#scopePanel tr, #blockersPanel tr').forEach(function(el){
+    el.style.setProperty('display', 'table-row', 'important');
+  });
+  root.querySelectorAll('#scopePanel td, #blockersPanel td').forEach(function(el){
+    el.style.setProperty('display', 'table-cell', 'important');
+  });
+  ['#scopeTestedToday', '#bugTrackerBlockers'].forEach(function(sel){
+    var cell = root.querySelector(sel);
+    if(!cell) return;
+    cell.style.setProperty('font-size', '0', 'important');
+    cell.style.setProperty('line-height', '0', 'important');
+    cell.style.setProperty('mso-line-height-rule', 'exactly');
+  });
+  root.querySelectorAll('.scope-point td, .blocker-point td').forEach(function(td){
+    var narrow = parseInt(td.getAttribute('width') || '0', 10);
+    if(narrow > 0 && narrow <= 8){
+      td.style.setProperty('font-size', '0', 'important');
+      td.style.setProperty('line-height', '0', 'important');
+      return;
+    }
+    td.style.setProperty('font-size', '12pt', 'important');
+    td.style.setProperty('line-height', '22px', 'important');
+    td.style.setProperty('mso-line-height-rule', 'exactly');
+  });
+
+  function rowHeight(tr){
+    return Math.round(tr.getBoundingClientRect().height);
+  }
+  function readSpacer(tr){
+    var cell = tr && tr.cells[0];
+    var s = cell && cell.querySelector('span.outlook-align-spacer');
+    return s ? (parseFloat(s.style.height) || 0) : 0;
+  }
+  function writeSpacer(tr, px){
+    px = Math.max(Math.round(px), 0);
+    [].forEach.call(tr.cells, function(td){
+      var s = td.querySelector('span.outlook-align-spacer');
+      if(px <= 0){
+        if(s && s.parentNode) s.parentNode.removeChild(s);
+        return;
+      }
+      if(!s){
+        s = document.createElement('span');
+        s.className = 'outlook-align-spacer';
+        s.setAttribute('aria-hidden', 'true');
+        s.innerHTML = '&nbsp;';
+        td.appendChild(s);
+      }
+      s.style.setProperty('display', 'block', 'important');
+      s.style.setProperty('font-size', px + 'px', 'important');
+      s.style.setProperty('line-height', px + 'px', 'important');
+      s.style.setProperty('height', px + 'px', 'important');
+      s.style.setProperty('margin', '0', 'important');
+      s.style.setProperty('padding', '0', 'important');
+      s.style.setProperty('overflow', 'hidden', 'important');
+      s.style.setProperty('mso-line-height-rule', 'exactly');
+    });
+  }
+  function addBodySpace(tbl, extra){
+    extra = Math.round(extra);
+    if(!tbl || extra === 0 || tbl.rows.length < 2) return;
+    var body = [];
+    for(var i = 1; i < tbl.rows.length; i++) body.push(tbl.rows[i]);
+    if(extra > 0){
+      var share = Math.floor(extra / body.length);
+      var rem = extra - share * body.length;
+      body.forEach(function(tr, idx){
+        writeSpacer(tr, readSpacer(tr) + share + (idx === body.length - 1 ? rem : 0));
+      });
+      return;
+    }
+    var left = -extra;
+    for(var r = body.length - 1; r >= 0 && left > 0; r--){
+      var have = readSpacer(body[r]);
+      var cut = Math.min(have, left);
+      writeSpacer(body[r], have - cut);
+      left -= cut;
+    }
+  }
+
+  void scope.offsetHeight;
+  var execHead = exec.rows[0];
+  var trackerHead = tracker.rows[0];
+  var headerDelta = (execHead && trackerHead) ? (rowHeight(execHead) - rowHeight(trackerHead)) : 0;
+  if(headerDelta > 1) writeSpacer(trackerHead, headerDelta);
+  else if(headerDelta < -1) writeSpacer(execHead, -headerDelta);
+
+  void scope.offsetHeight;
+  var delta = Math.round(scope.getBoundingClientRect().bottom - blockers.getBoundingClientRect().bottom);
+  var grewTracker = null;
+  if(Math.abs(delta) > 1){
+    grewTracker = delta > 0;
+    addBodySpace(grewTracker ? tracker : exec, Math.abs(delta));
+  }
+
+  void scope.offsetHeight;
+  delta = Math.round(scope.getBoundingClientRect().bottom - blockers.getBoundingClientRect().bottom);
+  if(grewTracker !== null && Math.abs(delta) > 1){
+    addBodySpace(grewTracker ? tracker : exec, grewTracker ? delta : -delta);
+  }
+  if(measureStyle.parentNode) measureStyle.parentNode.removeChild(measureStyle);
 }
 
 /** Outlook paste: drop forced equal-height / px widths that become empty pink/beige boxes */
@@ -2385,7 +2534,7 @@ function buildOutlookExport(){
   lockOutlookInnerTablePercent(clone.querySelector('#tblExecSummary'), ['75%', '25%']);
   lockOutlookInnerTablePercent(clone.querySelector('#tbl33'), ['32%', '12%', '56%']);
   wrapOutlookTrackerIdLinks(clone);
-  alignPageOneColumns(clone);
+  alignOutlookPageOneColumns(clone);
   return {
     html: wrapOutlookHtml(clone.outerHTML),
     plain: clone.innerText || clone.textContent || '',
@@ -2856,19 +3005,20 @@ function getOutlookExportStyles(){
     '.report-footer .footer-thanks{color:#ffffff!important;}',
     '[data-export-panel="table"]{border-collapse:collapse!important;width:100%!important;max-width:100%!important;min-width:0!important;table-layout:fixed!important;}',
     '[data-export-panel="table"] td{mso-line-height-rule:exactly;vertical-align:top!important;}',
-    '#scopeTestedToday,#bugTrackerBlockers{mso-line-height-rule:exactly;vertical-align:top!important;font-size:12pt!important;}',
-    '#scopeTestedToday *,#bugTrackerBlockers *{font-size:12pt!important;line-height:inherit;font-family:Arial,Helvetica,sans-serif;}',
+    '#scopeTestedToday,#bugTrackerBlockers{mso-line-height-rule:exactly;vertical-align:top!important;font-size:0!important;line-height:0!important;}',
+    '#scopeTestedToday .scope-text,#scopeTestedToday .scope-text *,#bugTrackerBlockers .blocker-text,#bugTrackerBlockers .blocker-text *{font-size:12pt!important;line-height:22px!important;font-family:Arial,Helvetica,sans-serif;}',
+    'span.outlook-align-spacer{display:block!important;margin:0!important;padding:0!important;overflow:hidden!important;}',
     '.blockers-panel[data-export-panel="table"]{border:2px solid #b42318!important;background:#fff5f5!important;width:100%!important;max-width:100%!important;min-width:0!important;table-layout:fixed!important;}',
     '.scope-panel[data-export-panel="table"]{border:1px solid #e7c894!important;background:#fdf3e3!important;width:100%!important;max-width:100%!important;min-width:0!important;}',
     '.automation-module-panel[data-export-panel="table"]{border:1px solid #c7d2fe!important;background:#eef2ff!important;width:100%!important;max-width:100%!important;min-width:0!important;}',
     '#scopeTestedToday{background:#fdf3e3!important;color:#222!important;border-left:none!important;width:100%!important;max-width:100%!important;}',
     '#moduleCovered{background:#eef2ff!important;color:#222!important;border-left:none!important;width:100%!important;max-width:100%!important;}',
-    '.scope-point{margin-bottom:6px!important;width:100%!important;max-width:100%!important;}',
+    '.scope-point{display:table!important;border-collapse:collapse!important;margin-bottom:6px!important;width:100%!important;max-width:100%!important;}',
     '.scope-point:last-child{margin-bottom:0!important;}',
     '.scope-bullet-cell{color:#222!important;vertical-align:top!important;}',
     '.scope-text{color:#222!important;white-space:pre-wrap!important;word-wrap:break-word!important;overflow-wrap:break-word!important;word-break:break-word!important;max-width:100%!important;}',
     '#bugTrackerBlockers{background:#fef2f2!important;color:#7f1d1d!important;border-left:none!important;width:100%!important;max-width:100%!important;}',
-    '.blocker-point{margin-bottom:6px!important;width:100%!important;max-width:100%!important;}',
+    '.blocker-point{display:table!important;border-collapse:collapse!important;margin-bottom:6px!important;width:100%!important;max-width:100%!important;}',
     '.blocker-point:last-child{margin-bottom:0!important;}',
     '.blocker-bullet-cell{color:#dc2626!important;font-weight:700!important;vertical-align:top!important;white-space:nowrap!important;}',
     '.blocker-text{color:#7f1d1d!important;white-space:pre-wrap!important;word-wrap:break-word!important;overflow-wrap:break-word!important;word-break:break-word!important;max-width:100%!important;}',
