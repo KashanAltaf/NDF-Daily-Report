@@ -1325,10 +1325,16 @@ function alignPageOneColumns(root){
     [].forEach.call(tbl.rows, function(tr){
       tr.style.height = '';
       tr.removeAttribute('height');
+      tr.removeAttribute('data-align-extra');
       [].forEach.call(tr.cells, function(td){
         td.style.height = '';
         td.style.minHeight = '';
         td.removeAttribute('height');
+        if(td.hasAttribute('data-pad-base')){
+          var pad = td.getAttribute('data-pad-base').split(',');
+          td.style.padding = (pad[0] || 0) + 'px ' + (pad[1] || 0) + 'px ' + (pad[2] || 0) + 'px ' + (pad[3] || 0) + 'px';
+          td.removeAttribute('data-pad-base');
+        }
       });
     });
   });
@@ -1336,15 +1342,43 @@ function alignPageOneColumns(root){
   function rowHeight(tr){
     return Math.round(tr.getBoundingClientRect().height);
   }
-  function setRowHeight(tr, px, valign){
+  function paddingSides(td){
+    if(!td.hasAttribute('data-pad-base')){
+      var style = td.getAttribute('style') || '';
+      var top = 6, right = 10, bottom = 6, left = 10;
+      var sh = style.match(/padding\s*:\s*([^;]+)/i);
+      if(sh){
+        var parts = sh[1].trim().split(/\s+/);
+        function px(v){ return parseFloat(v) || 0; }
+        if(parts.length === 1){ top = right = bottom = left = px(parts[0]); }
+        else if(parts.length === 2){ top = bottom = px(parts[0]); right = left = px(parts[1]); }
+        else if(parts.length === 3){ top = px(parts[0]); right = left = px(parts[1]); bottom = px(parts[2]); }
+        else if(parts.length >= 4){ top = px(parts[0]); right = px(parts[1]); bottom = px(parts[2]); left = px(parts[3]); }
+      }
+      td.setAttribute('data-pad-base', [top, right, bottom, left].join(','));
+    }
+    return td.getAttribute('data-pad-base').split(',').map(function(n){ return parseFloat(n) || 0; });
+  }
+  function setRowHeight(tr, px, valign, extraPad){
     px = Math.max(Math.round(px), 1);
+    extraPad = Math.max(Math.round(extraPad || 0), 0);
     tr.setAttribute('height', String(px));
+    tr.setAttribute('data-align-extra', String(extraPad));
     tr.style.height = px + 'px';
     [].forEach.call(tr.cells, function(td){
+      var pad = paddingSides(td);
+      var style = String(td.getAttribute('style') || '')
+        .replace(/padding(?:-(?:top|right|bottom|left))?\s*:\s*[^;]+;?/gi, '')
+        .replace(/;;+/g, ';')
+        .trim();
+      if(style && style.charAt(style.length - 1) !== ';') style += ';';
+      td.setAttribute('style', style);
       td.setAttribute('height', String(px));
       td.style.boxSizing = 'border-box';
       td.style.height = px + 'px';
       td.style.verticalAlign = valign;
+      // Outlook drops row height. The extra padding is what keeps the column bottoms level there.
+      td.style.padding = pad[0] + 'px ' + pad[1] + 'px ' + (pad[2] + extraPad) + 'px ' + pad[3] + 'px';
     });
   }
 
@@ -1378,7 +1412,8 @@ function alignPageOneColumns(root){
   var share = Math.floor(extra / body.length);
   var remainder = extra - share * body.length;
   body.forEach(function(tr, idx){
-    setRowHeight(tr, naturals[idx] + share + (idx === body.length - 1 ? remainder : 0), 'top');
+    var add = share + (idx === body.length - 1 ? remainder : 0);
+    setRowHeight(tr, naturals[idx] + add, 'top', add);
   });
 
   void scope.offsetHeight;
@@ -1386,7 +1421,8 @@ function alignPageOneColumns(root){
   var adjust = grow === tracker ? delta2 : -delta2;
   if(Math.abs(adjust) > 1){
     var last = body[body.length - 1];
-    setRowHeight(last, rowHeight(last) + adjust, 'top');
+    var prevExtra = parseInt(last.getAttribute('data-align-extra') || '0', 10) || 0;
+    setRowHeight(last, rowHeight(last) + adjust, 'top', prevExtra + adjust);
   }
 }
 
