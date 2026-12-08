@@ -1310,22 +1310,88 @@ function applyOutlookPanelTableHeight(tbl, targetPx){
   }
 }
 
-/** Stretch the shorter Scope/Blockers panel so both page-one columns end at the same bottom */
-function alignExportPageOneColumnBottoms(root){
-  var scope = root.querySelector('#scopePanel, table.scope-panel');
-  var blockers = root.querySelector('#blockersPanel, table.blockers-panel');
-  if(!scope || !blockers) return;
+/** Keep Scope and Blockers at content height. Grow the summary table in the shorter column so both bottoms meet, without stretching the column-name row. */
+function alignPageOneColumns(root){
+  root = root || document;
+  var exec = root.querySelector('#tblExecSummary');
+  var tracker = root.querySelector('#tbl33');
+  var scope = root.querySelector('#scopePanel');
+  var blockers = root.querySelector('#blockersPanel');
+  if(!exec || !tracker || !scope || !blockers) return;
+
+  [exec, tracker].forEach(function(tbl){
+    tbl.style.height = '';
+    tbl.style.minHeight = '';
+    [].forEach.call(tbl.rows, function(tr){
+      tr.style.height = '';
+      tr.removeAttribute('height');
+      [].forEach.call(tr.cells, function(td){
+        td.style.height = '';
+        td.style.minHeight = '';
+        td.removeAttribute('height');
+      });
+    });
+  });
+
+  function rowHeight(tr){
+    return Math.round(tr.getBoundingClientRect().height);
+  }
+  function setRowHeight(tr, px, valign){
+    px = Math.max(Math.round(px), 1);
+    tr.setAttribute('height', String(px));
+    tr.style.height = px + 'px';
+    [].forEach.call(tr.cells, function(td){
+      td.setAttribute('height', String(px));
+      td.style.boxSizing = 'border-box';
+      td.style.height = px + 'px';
+      td.style.verticalAlign = valign;
+    });
+  }
+
+  var execTitle = exec.previousElementSibling;
+  var trackerTitle = tracker.previousElementSibling;
+  if(execTitle && trackerTitle){
+    execTitle.style.minHeight = '';
+    trackerTitle.style.minHeight = '';
+    var titleH = Math.max(execTitle.offsetHeight || 0, trackerTitle.offsetHeight || 0);
+    if(titleH){
+      execTitle.style.minHeight = titleH + 'px';
+      trackerTitle.style.minHeight = titleH + 'px';
+    }
+  }
+
+  var execHead = exec.rows[0];
+  var trackerHead = tracker.rows[0];
+  var headerH = Math.max(execHead ? rowHeight(execHead) : 0, trackerHead ? rowHeight(trackerHead) : 0);
+  if(headerH && execHead) setRowHeight(execHead, headerH, 'middle');
+  if(headerH && trackerHead) setRowHeight(trackerHead, headerH, 'middle');
 
   void scope.offsetHeight;
   var delta = Math.round(scope.getBoundingClientRect().bottom - blockers.getBoundingClientRect().bottom);
-  if(delta > 1){
-    applyOutlookPanelTableHeight(blockers, blockers.offsetHeight + delta);
-  } else if(delta < -1){
-    applyOutlookPanelTableHeight(scope, scope.offsetHeight - delta);
-  } else {
-    applyOutlookPanelTableHeight(scope, scope.offsetHeight || parseFloat(scope.getAttribute('data-export-height')) || 0);
-    applyOutlookPanelTableHeight(blockers, blockers.offsetHeight || parseFloat(blockers.getAttribute('data-export-height')) || 0);
+  var grow = delta > 1 ? tracker : (delta < -1 ? exec : null);
+  var extra = Math.abs(delta);
+  if(!grow || extra <= 1 || grow.rows.length < 2) return;
+
+  var body = [];
+  for(var i = 1; i < grow.rows.length; i++) body.push(grow.rows[i]);
+  var naturals = body.map(rowHeight);
+  var share = Math.floor(extra / body.length);
+  var remainder = extra - share * body.length;
+  body.forEach(function(tr, idx){
+    setRowHeight(tr, naturals[idx] + share + (idx === body.length - 1 ? remainder : 0), 'top');
+  });
+
+  void scope.offsetHeight;
+  var delta2 = Math.round(scope.getBoundingClientRect().bottom - blockers.getBoundingClientRect().bottom);
+  var adjust = grow === tracker ? delta2 : -delta2;
+  if(Math.abs(adjust) > 1){
+    var last = body[body.length - 1];
+    setRowHeight(last, rowHeight(last) + adjust, 'top');
   }
+}
+
+function alignExportPageOneColumnBottoms(root){
+  alignPageOneColumns(root);
 }
 
 /** Outlook paste: drop forced equal-height / px widths that become empty pink/beige boxes */
@@ -2282,6 +2348,7 @@ function buildOutlookExport(){
   lockOutlookInnerTablePercent(clone.querySelector('#tblExecSummary'), ['75%', '25%']);
   lockOutlookInnerTablePercent(clone.querySelector('#tbl33'), ['32%', '12%', '56%']);
   wrapOutlookTrackerIdLinks(clone);
+  alignPageOneColumns(clone);
   return {
     html: wrapOutlookHtml(clone.outerHTML),
     plain: clone.innerText || clone.textContent || '',
@@ -7353,27 +7420,13 @@ function fitPageOnePanelsToEqualHeight(scopePanel, blockersPanel, scopeEl, block
   blockersPanel.style.flexDirection = 'column';
 
   var scopeInner = scopePanel.querySelector('.scope-panel-inner');
-  if(scopeInner) scopeInner.style.flex = '1 1 auto';
-  blockersEl.style.flex = '1 1 auto';
+  if(scopeInner) scopeInner.style.flex = '0 0 auto';
+  blockersEl.style.flex = '0 0 auto';
   blockersEl.classList.add('blockers-body');
 
-  // Measure natural bottoms, then stretch the shorter panel so both columns end even
-  void scopePanel.offsetHeight;
-  var scopeRect = scopePanel.getBoundingClientRect();
-  var blockersRect = blockersPanel.getBoundingClientRect();
-  var delta = Math.round(scopeRect.bottom - blockersRect.bottom);
+  // Scope and Blockers stay at content height. The summary table in the shorter column grows.
+  alignPageOneColumns(document);
 
-  if(delta > 1){
-    var blockersTarget = blockersPanel.offsetHeight + delta;
-    blockersPanel.style.minHeight = blockersTarget + 'px';
-    blockersPanel.style.height = blockersTarget + 'px';
-  } else if(delta < -1){
-    var scopeTarget = scopePanel.offsetHeight - delta;
-    scopePanel.style.minHeight = scopeTarget + 'px';
-    scopePanel.style.height = scopeTarget + 'px';
-  }
-
-  // Store each panel's own stretched height (columns align; panel heights may differ)
   scopePanel.setAttribute('data-export-height', String(Math.round(scopePanel.offsetHeight || 0)));
   blockersPanel.setAttribute('data-export-height', String(Math.round(blockersPanel.offsetHeight || 0)));
   scopeEl.setAttribute('data-export-font-size', scopeEl.style.fontSize || '');
