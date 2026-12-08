@@ -455,7 +455,7 @@
 <div class="toolbar no-copy">
   <h2>NDF Daily QA Report</h2>
   <button onclick="copyForOutlook()">Copy for Outlook</button>
-  <button class="outlook-draft" onclick="openOutlookDraft()">Open Outlook Draft</button>
+  <button class="outlook-draft" onclick="openOutlookDraft()">Download Outlook Draft</button>
   <button class="teams-copy" onclick="copyForTeams()">Copy for Teams</button>
   <button class="save" onclick="saveProgress(false)">Save Now</button>
   <button class="link-btn" onmousedown="prepareLinkModal(event)" onclick="openLinkModal()">Insert Link</button>
@@ -2569,68 +2569,76 @@ function copyForOutlook(){
   });
 }
 
+var OUTLOOK_DRAFT_TO = '"Amal Alshakrah" <amal.alshakrah@namipay.com.sa>';
+var OUTLOOK_DRAFT_CC = '"Nami Team" <nami.team@veroke.com>; "Zeeshan Ahmed" <zeeshan.ahmed@veroke.com>';
+var OUTLOOK_DRAFT_SUBJECT = 'QA Daily Report \u2013 NDF';
+
+function bytesToBase64(bytes){
+  var parts = [];
+  var size = 0x8000;
+  for(var i = 0; i < bytes.length; i += size){
+    parts.push(String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + size, bytes.length))));
+  }
+  return btoa(parts.join(''));
+}
+
+function utf8ToBase64(text){
+  return bytesToBase64(new TextEncoder().encode(String(text || '')));
+}
+
+function encodeOutlookSubject(value){
+  var text = String(value || '');
+  if(/^[\t\x20-\x7E]*$/.test(text)) return text;
+  return '=?UTF-8?B?' + utf8ToBase64(text) + '?=';
+}
+
+function buildUnsentOutlookEml(html){
+  var body = utf8ToBase64(html).replace(/(.{76})/g, '$1\r\n');
+  return [
+    'X-Unsent: 1',
+    'MIME-Version: 1.0',
+    'To: ' + OUTLOOK_DRAFT_TO,
+    'Cc: ' + OUTLOOK_DRAFT_CC,
+    'Subject: ' + encodeOutlookSubject(OUTLOOK_DRAFT_SUBJECT),
+    'Content-Type: text/html; charset="utf-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    body,
+    ''
+  ].join('\r\n');
+}
+
+function downloadOutlookDraft(html){
+  var blob = new Blob([buildUnsentOutlookEml(html)], { type: 'message/rfc822' });
+  var url = URL.createObjectURL(blob);
+  var link = document.createElement('a');
+  link.href = url;
+  link.download = 'QA Daily Report - NDF.eml';
+  document.body.appendChild(link);
+  link.click();
+  link.parentNode.removeChild(link);
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 2500);
+}
+
 function openOutlookDraft(){
   var exp = buildOutlookExport();
   var html = exp.html;
   releaseOutlookExport(exp);
-  showToast('Opening Outlook draft\u2026');
-  openLocalOutlookDraft(html).then(function(opened){
-    if(opened && opened.ok){
-      showToast('Outlook draft opened with this report. To, CC, and subject are filled. It was not sent.');
-      return;
-    }
-    var detail = opened && opened.error ? opened.error : 'Could not open the Outlook draft.';
-    showToast(detail);
-  });
-}
-
-function outlookDraftUrls(){
-  var host = window.location.hostname;
-  if(host === 'localhost' || host === '127.0.0.1'){
-    var base = (typeof API_BASE === 'string' && API_BASE) ? API_BASE : '';
-    return [base + '/api/outlook/draft'];
+  if(!html || !String(html).trim()){
+    showToast('Could not build the Outlook draft.');
+    return;
   }
-  // The report on screen is posted to the local server. Do not open the localhost
-  // page — that origin has a separate saved report (often the blank template).
-  return [
-    'http://127.0.0.1:8768/api/outlook/draft',
-    'http://localhost:8768/api/outlook/draft'
-  ];
-}
-
-function postOutlookDraft(url, html){
-  return fetch(url, {
-    method: 'POST',
-    mode: 'cors',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ html: html })
-  }).then(function(r){
-    return r.text().then(function(text){
-      var data;
-      try { data = text ? JSON.parse(text) : {}; } catch(e){
-        throw new Error('The local report server returned an unexpected response.');
-      }
-      if(!r.ok || !data || !data.displayed){
-        throw new Error((data && data.error) || 'Could not open Outlook.');
-      }
-      return { ok: true };
-    });
-  });
-}
-
-function openLocalOutlookDraft(html){
-  var urls = outlookDraftUrls();
-  function tryNext(i){
-    return postOutlookDraft(urls[i], html).catch(function(err){
-      if(i + 1 < urls.length) return tryNext(i + 1);
-      var msg = (err && err.message) || '';
-      if(!msg || /failed to fetch|networkerror|load failed/i.test(msg)){
-        return { ok: false, error: 'Could not reach the report server on this PC. Run npm run report:serve, allow the browser to connect to localhost if it asks, then click Open Outlook Draft again.' };
-      }
-      return { ok: false, error: msg };
-    });
+  if(html.length > 8 * 1024 * 1024){
+    showToast('Report is too large to open in Outlook.');
+    return;
   }
-  return tryNext(0);
+  try {
+    downloadOutlookDraft(html);
+  } catch(err){
+    showToast('Could not download the Outlook draft.');
+    return;
+  }
+  showToast('Draft downloaded. Open the file and Outlook shows it unsent, with To, CC, and subject filled. It was not sent.');
 }
 
 function wrapTeamsHtml(bodyHtml){
