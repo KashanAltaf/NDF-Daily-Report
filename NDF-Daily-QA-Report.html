@@ -1635,6 +1635,7 @@ function rebuildOutlookPageOneTwoCol(root){
   [tdLeft, tdRight].forEach(function(col){
     col.querySelectorAll('table').forEach(function(tbl){
       if(tbl.querySelector && tbl.querySelector('.sec-num')) return;
+      if(tbl.classList && (tbl.classList.contains('blocker-point') || tbl.classList.contains('scope-point'))) return;
       tbl.setAttribute('width', '460');
       tbl.style.width = '460px';
       tbl.style.maxWidth = '460px';
@@ -6976,12 +6977,15 @@ function buildBlockerPointHtml(text, outlookMode, textStyle, measuredStripeHeigh
 
   if(outlookMode){
     // 8px stripe + spacer — matches live red bar; 3px cells become "|" in Outlook.
+    // max-width:100% on this cell collapses the text column, which stretches the panel
+    // and makes Outlook grow the wrong summary table.
     var h = Math.max(Math.round(stripeHeight || 18), 14);
-    return '<table role="presentation" class="blocker-point" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;margin:0 0 6px 0;">' +
+    var blockerTextStyle = textStyleStr.replace(/max-width\s*:\s*100%\s*;?/i, '');
+    return '<table role="presentation" class="blocker-point" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;margin:0 0 6px 0;table-layout:fixed;">' +
       '<tr>' +
       '<td width="8" bgcolor="#e87070" valign="top" style="width:8px;max-width:8px;background-color:#e87070;font-size:0;line-height:' + h + 'px;height:' + h + 'px;padding:0;border:0;">&nbsp;</td>' +
       '<td width="8" style="width:8px;max-width:8px;font-size:0;line-height:0;padding:0;">&nbsp;</td>' +
-      '<td class="blocker-text" valign="top" style="' + textStyleStr + 'vertical-align:top;padding:0;margin:0;">' +
+      '<td class="blocker-text" valign="top" style="' + blockerTextStyle + 'vertical-align:top;padding:0;margin:0;width:auto !important;max-width:none !important;">' +
       formatBlockerPointHtml(text) + '</td></tr></table>';
   }
   return '<div class="blocker-point">' + createBlockerStripeMarkup(false, stripeHeight) +
