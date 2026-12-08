@@ -9,6 +9,7 @@ var adoCfg = require('./ado-config');
 var adoClient = require('./ado-client');
 var httpUtil = require('./vercel-http');
 var auth = require('./auth');
+var outlookDraft = require('./outlook-draft');
 
 var ROOT = path.resolve(__dirname, '..');
 var PORT = Number(process.env.REPORT_PORT || 8768);
@@ -144,6 +145,22 @@ var server = http.createServer(async function (req, res) {
     return;
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/outlook/draft') {
+    if (!outlookDraft.isLoopback(req)) {
+      httpUtil.sendJson(res, 403, { ok: false, error: 'Outlook drafts can only be opened from this computer.' });
+      return;
+    }
+    if (!auth.requireAuth(req, res, httpUtil)) return;
+    try {
+      var outlookRaw = await httpUtil.readRequestBody(req);
+      var outlookBody = outlookRaw ? JSON.parse(outlookRaw) : {};
+      httpUtil.sendJson(res, 200, await outlookDraft.openOutlookDraft(outlookBody.html));
+    } catch (e) {
+      httpUtil.sendJson(res, e.status || 500, { ok: false, error: e.message || String(e) });
+    }
+    return;
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/ado/test-summary') {
     if (!auth.requireAuth(req, res, httpUtil)) return;
     try {
@@ -171,6 +188,7 @@ server.listen(PORT, function () {
   console.log('ADO bugs: GET http://localhost:' + PORT + '/api/ado/bugs');
   console.log('ADO tests: GET http://localhost:' + PORT + '/api/ado/test-summary');
   console.log('Playwright: POST http://localhost:' + PORT + '/api/playwright/import');
+  console.log('Outlook draft: POST http://localhost:' + PORT + '/api/outlook/draft');
   if (auth.isAuthEnabled()) {
     console.log('Auth: Microsoft Authenticator enabled for ' + auth.maskEmail(process.env.AUTH_EMAIL || cfg.JIRA_EMAIL));
     console.log('Login: http://localhost:' + PORT + '/login.html');

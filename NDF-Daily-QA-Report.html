@@ -2173,16 +2173,47 @@ function copyForOutlook(){
   var html = wrapOutlookHtml(clone.outerHTML);
   var plain = clone.innerText || clone.textContent || '';
 
-  copyHtmlToClipboard(html, plain).then(function(){
+  function finishOutlookCopy(copied){
     document.body.removeChild(holder);
-    showToast('Copied! Now paste (Ctrl+V) into a new Outlook email.');
+    openLocalOutlookDraft(html).then(function(opened){
+      if(opened && opened.ok){
+        showToast('Outlook draft opened. To, CC, and subject are filled. It was not sent.');
+        return;
+      }
+      if(copied && opened && opened.error){
+        showToast('Copied. Outlook draft was not opened: ' + opened.error);
+        return;
+      }
+      if(copied){
+        showToast('Copied! Now paste (Ctrl+V) into a new Outlook email.');
+        return;
+      }
+      showToast('Could not open the Outlook draft' + (opened && opened.error ? ': ' + opened.error : '.'));
+    });
+  }
+
+  copyHtmlToClipboard(html, plain).then(function(){
+    finishOutlookCopy(true);
   }, function(){
     var fallback = clone.cloneNode(true);
     stripOutlookSpacerNoise(fallback);
-    var ok = copyForOutlookViaSelection(fallback);
-    document.body.removeChild(holder);
-    if(ok) showToast('Copied! Now paste (Ctrl+V) into a new Outlook email.');
-    else showToast('Copy failed — try Print / Save as PDF instead.');
+    finishOutlookCopy(copyForOutlookViaSelection(fallback));
+  });
+}
+
+function openLocalOutlookDraft(html){
+  var host = window.location.hostname;
+  if(host !== 'localhost' && host !== '127.0.0.1') return Promise.resolve({ ok: false, skipped: true });
+  var base = (typeof API_BASE === 'string') ? API_BASE : '';
+  return fetchApiJson(base + '/api/outlook/draft', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ html: html })
+  }).then(function(result){
+    if(result && result.ok && result.data && result.data.displayed) return { ok: true };
+    return { ok: false, error: (result && result.data && result.data.error) || 'Could not open Outlook' };
+  }).catch(function(err){
+    return { ok: false, error: (err && err.message) || 'Could not open Outlook' };
   });
 }
 
