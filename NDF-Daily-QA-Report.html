@@ -2206,32 +2206,61 @@ function openOutlookDraft(){
   showToast('Opening Outlook draft\u2026');
   openLocalOutlookDraft(html).then(function(opened){
     if(opened && opened.ok){
-      showToast('Outlook draft opened. To, CC, and subject are filled. It was not sent.');
+      showToast('Outlook draft opened with this report. To, CC, and subject are filled. It was not sent.');
       return;
     }
-    if(opened && opened.skipped){
-      showToast('Open the report at http://localhost:8768 to create the Outlook draft.');
-      return;
-    }
-    var detail = opened && opened.error ? ': ' + opened.error : '.';
-    showToast('Could not open the Outlook draft' + detail);
+    var detail = opened && opened.error ? opened.error : 'Could not open the Outlook draft.';
+    showToast(detail);
+  });
+}
+
+function outlookDraftUrls(){
+  var host = window.location.hostname;
+  if(host === 'localhost' || host === '127.0.0.1'){
+    var base = (typeof API_BASE === 'string' && API_BASE) ? API_BASE : '';
+    return [base + '/api/outlook/draft'];
+  }
+  // The report on screen is posted to the local server. Do not open the localhost
+  // page — that origin has a separate saved report (often the blank template).
+  return [
+    'http://127.0.0.1:8768/api/outlook/draft',
+    'http://localhost:8768/api/outlook/draft'
+  ];
+}
+
+function postOutlookDraft(url, html){
+  return fetch(url, {
+    method: 'POST',
+    mode: 'cors',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ html: html })
+  }).then(function(r){
+    return r.text().then(function(text){
+      var data;
+      try { data = text ? JSON.parse(text) : {}; } catch(e){
+        throw new Error('The local report server returned an unexpected response.');
+      }
+      if(!r.ok || !data || !data.displayed){
+        throw new Error((data && data.error) || 'Could not open Outlook.');
+      }
+      return { ok: true };
+    });
   });
 }
 
 function openLocalOutlookDraft(html){
-  var host = window.location.hostname;
-  if(host !== 'localhost' && host !== '127.0.0.1') return Promise.resolve({ ok: false, skipped: true });
-  var base = (typeof API_BASE === 'string') ? API_BASE : '';
-  return fetchApiJson(base + '/api/outlook/draft', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ html: html })
-  }).then(function(result){
-    if(result && result.ok && result.data && result.data.displayed) return { ok: true };
-    return { ok: false, error: (result && result.data && result.data.error) || 'Could not open Outlook' };
-  }).catch(function(err){
-    return { ok: false, error: (err && err.message) || 'Could not open Outlook' };
-  });
+  var urls = outlookDraftUrls();
+  function tryNext(i){
+    return postOutlookDraft(urls[i], html).catch(function(err){
+      if(i + 1 < urls.length) return tryNext(i + 1);
+      var msg = (err && err.message) || '';
+      if(!msg || /failed to fetch|networkerror|load failed/i.test(msg)){
+        return { ok: false, error: 'Could not reach the report server on this PC. Run npm run report:serve, allow the browser to connect to localhost if it asks, then click Open Outlook Draft again.' };
+      }
+      return { ok: false, error: msg };
+    });
+  }
+  return tryNext(0);
 }
 
 function wrapTeamsHtml(bodyHtml){
