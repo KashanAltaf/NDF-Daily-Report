@@ -1361,6 +1361,107 @@ function compactOutlookPageOnePanels(root){
   });
 }
 
+var OUTLOOK_BADGE_PX = 24;
+
+function readBadgeColor(td){
+  var bg = td.getAttribute('bgcolor') || '';
+  if(bg) return bg.charAt(0) === '#' ? bg : ('#' + bg);
+  var m = String(td.getAttribute('style') || '').match(/background(?:-color)?\s*:\s*([^;]+)/i);
+  return m ? m[1].trim() : '#16265f';
+}
+
+function applyOutlookBadgeSquare(cell){
+  var size = OUTLOOK_BADGE_PX;
+  cell.setAttribute('width', String(size));
+  cell.setAttribute('height', String(size));
+  cell.setAttribute('align', 'center');
+  cell.setAttribute('valign', 'middle');
+  cell.style.setProperty('width', size + 'px', 'important');
+  cell.style.setProperty('height', size + 'px', 'important');
+  cell.style.setProperty('min-width', size + 'px', 'important');
+  cell.style.setProperty('max-width', size + 'px', 'important');
+  cell.style.setProperty('min-height', size + 'px', 'important');
+  cell.style.setProperty('max-height', size + 'px', 'important');
+  cell.style.setProperty('padding', '0', 'important');
+  cell.style.setProperty('margin', '0', 'important');
+  cell.style.setProperty('line-height', size + 'px', 'important');
+  cell.style.setProperty('font-size', '13px', 'important');
+  cell.style.setProperty('font-weight', '800', 'important');
+  cell.style.setProperty('text-align', 'center', 'important');
+  cell.style.setProperty('vertical-align', 'middle', 'important');
+  cell.style.setProperty('box-sizing', 'border-box', 'important');
+  cell.style.setProperty('mso-line-height-rule', 'exactly');
+  var num = cell.querySelector('.sec-num');
+  if(num){
+    num.style.setProperty('font-size', '13px', 'important');
+    num.style.setProperty('font-weight', '800', 'important');
+    num.style.setProperty('line-height', size + 'px', 'important');
+    num.style.setProperty('color', '#ffffff', 'important');
+  }
+}
+
+/**
+ * Keep the colored number in its own square. The heading cell's horizontal padding
+ * otherwise paints a wide rectangle in Outlook.
+ */
+function squareOutlookSectionBadge(td){
+  if(!td || td.querySelector('table.sec-badge-table')) return;
+  var numEl = td.querySelector('.sec-num');
+  if(!numEl) return;
+  var size = OUTLOOK_BADGE_PX;
+  var bg = readBadgeColor(td);
+  var num = (numEl.textContent || '').trim();
+  var inner = document.createElement('table');
+  inner.setAttribute('role', 'presentation');
+  inner.setAttribute('cellpadding', '0');
+  inner.setAttribute('cellspacing', '0');
+  inner.setAttribute('border', '0');
+  inner.setAttribute('width', String(size));
+  inner.setAttribute('height', String(size));
+  inner.className = 'sec-badge-table';
+  inner.style.setProperty('width', size + 'px', 'important');
+  inner.style.setProperty('height', size + 'px', 'important');
+  inner.style.setProperty('max-width', size + 'px', 'important');
+  inner.style.setProperty('border-collapse', 'collapse');
+  inner.style.setProperty('border-spacing', '0');
+  var tr = document.createElement('tr');
+  var cell = document.createElement('td');
+  cell.className = 'sec-badge';
+  cell.setAttribute('bgcolor', bg);
+  cell.style.setProperty('background-color', bg, 'important');
+  cell.style.setProperty('color', '#ffffff', 'important');
+  cell.style.setProperty('border-radius', '4px');
+  var span = document.createElement('span');
+  span.className = 'sec-num';
+  span.textContent = num;
+  cell.appendChild(span);
+  tr.appendChild(cell);
+  inner.appendChild(tr);
+  applyOutlookBadgeSquare(cell);
+  td.textContent = '';
+  td.appendChild(inner);
+  td.removeAttribute('bgcolor');
+  td.removeAttribute('height');
+  var style = String(td.getAttribute('style') || '')
+    .replace(/background(?:-color)?\s*:\s*[^;]+;?/gi, '')
+    .replace(/padding(?:-[a-z]+)?\s*:\s*[^;]+;?/gi, '')
+    .replace(/border-radius\s*:\s*[^;]+;?/gi, '')
+    .replace(/;;+/g, ';')
+    .trim();
+  if(style && style.charAt(style.length - 1) !== ';') style += ';';
+  td.setAttribute('style', style);
+  td.setAttribute('width', String(size));
+  td.setAttribute('valign', 'middle');
+  td.style.setProperty('width', size + 'px', 'important');
+  td.style.setProperty('max-width', size + 'px', 'important');
+  td.style.setProperty('min-width', size + 'px', 'important');
+  td.style.setProperty('padding', '0', 'important');
+  td.style.setProperty('background', 'transparent', 'important');
+  td.style.setProperty('background-color', 'transparent', 'important');
+  td.style.setProperty('vertical-align', 'middle', 'important');
+  td.style.setProperty('white-space', 'nowrap', 'important');
+}
+
 /**
  * Section titles must stay shrink-to-fit. Stretching them to the column width with
  * table-layout:fixed splits the badge and the title, and Outlook clips the title.
@@ -1369,9 +1470,18 @@ function fitOutlookSectionHeadings(root){
   if(!root) return;
   var seen = [];
   root.querySelectorAll('.sec-num').forEach(function(numEl){
-    var tbl = numEl.closest('table');
-    if(!tbl || seen.indexOf(tbl) !== -1) return;
+    var badgeTd = numEl.closest('td');
+    if(!badgeTd) return;
+    var tbl = badgeTd.closest('table');
+    if(tbl && tbl.classList.contains('sec-badge-table')){
+      badgeTd = tbl.parentElement;
+      tbl = badgeTd && badgeTd.closest ? badgeTd.closest('table') : null;
+    }
+    if(!badgeTd || !tbl || tbl.classList.contains('sec-badge-table') || seen.indexOf(tbl) !== -1) return;
     seen.push(tbl);
+    squareOutlookSectionBadge(badgeTd);
+    var square = badgeTd.querySelector('td.sec-badge');
+    if(square) applyOutlookBadgeSquare(square);
     tbl.removeAttribute('width');
     tbl.style.width = 'auto';
     tbl.style.maxWidth = '100%';
@@ -1380,11 +1490,11 @@ function fitOutlookSectionHeadings(root){
     tbl.style.display = 'inline-table';
     [].forEach.call(tbl.rows, function(tr){
       [].forEach.call(tr.cells, function(td){
-        if(td.querySelector('.sec-num')){
-          td.setAttribute('width', '28');
-          td.style.width = '28px';
-          td.style.maxWidth = '28px';
-          td.style.whiteSpace = 'nowrap';
+        if(td.querySelector('.sec-num') || td.querySelector('.sec-badge-table')){
+          td.setAttribute('width', String(OUTLOOK_BADGE_PX));
+          td.style.setProperty('width', OUTLOOK_BADGE_PX + 'px', 'important');
+          td.style.setProperty('max-width', OUTLOOK_BADGE_PX + 'px', 'important');
+          td.style.setProperty('white-space', 'nowrap', 'important');
           return;
         }
         var style = String(td.getAttribute('style') || '').replace(/white-space\s*:\s*nowrap\s*;?/gi, '');
@@ -2625,7 +2735,9 @@ function getOutlookExportStyles(){
     '#report{width:100%!important;max-width:940px!important;min-width:0!important;margin:0!important;padding:0!important;background:#fff;font-size:12pt!important;font-family:Arial,Helvetica,sans-serif!important;}',
     '#report,#report table,#report td,#report th,#report div,#report span,#report p,#report li{font-family:Arial,Helvetica,sans-serif!important;}',
     '#report table[id^="tbl"],#report table[id^="tbl"] td,#report table[id^="tbl"] th{font-size:12pt!important;}',
-    '#report .scope-panel-header,#report .blockers-header,#report .automation-module-header,#report table.scope-panel tr:first-child td,#report table.blockers-panel tr:first-child td,#report table.automation-module-panel tr:first-child td,#report td:has(.sec-num),#report td[style*="font-size:16px"]{font-size:13pt!important;}',
+    '#report .scope-panel-header,#report .blockers-header,#report .automation-module-header,#report table.scope-panel tr:first-child td,#report table.blockers-panel tr:first-child td,#report table.automation-module-panel tr:first-child td,#report td[style*="font-size:16px"]{font-size:13pt!important;}',
+    'table.sec-badge-table{width:24px!important;height:24px!important;max-width:24px!important;border-collapse:collapse!important;}',
+    'td.sec-badge{width:24px!important;height:24px!important;min-width:24px!important;max-width:24px!important;min-height:24px!important;max-height:24px!important;padding:0!important;margin:0!important;line-height:24px!important;font-size:13px!important;font-weight:800!important;text-align:center!important;vertical-align:middle!important;box-sizing:border-box!important;}',
     'table{border-collapse:collapse;margin:0!important;mso-table-lspace:0pt;mso-table-rspace:0pt;}',
     '.jira-link a{color:#1a5fb4!important;text-decoration:underline;font-weight:700;}',
     '.repro-steps-cell{white-space:normal!important;line-height:1.45!important;mso-line-height-rule:exactly;vertical-align:top!important;padding:8px 12px!important;}',
@@ -6748,6 +6860,36 @@ function formatBlockerPointHtml(text){
   return escapeHtmlText(t).replace(/\r?\n/g, '<br>');
 }
 
+function lastScopeHyphenIndex(raw){
+  var last = -1;
+  for(var i = 0; i < raw.length; i++){
+    var ch = raw.charAt(i);
+    if(ch === '\u2013' || ch === '\u2014'){
+      last = i;
+      continue;
+    }
+    if(ch !== '-') continue;
+    var prevWord = i > 0 && /[A-Za-z0-9]/.test(raw.charAt(i - 1));
+    var nextWord = /[A-Za-z0-9]/.test(raw.charAt(i + 1));
+    if(prevWord && nextWord) continue;
+    last = i;
+  }
+  return last;
+}
+
+function formatScopePointHtml(text){
+  var raw = String(text || '').replace(/\u00a0/g, ' ');
+  if(!raw) return '';
+  var html = escapeHtmlText(raw).replace(/\r?\n/g, '<br>');
+  var index = lastScopeHyphenIndex(raw);
+  if(index <= 0) return html;
+  var lead = raw.slice(0, index).replace(/\s+$/, '');
+  if(!lead.trim()) return html;
+  var rest = raw.slice(lead.length);
+  return '<b style="font-weight:700;">' + escapeHtmlText(lead).replace(/\r?\n/g, '<br>') + '</b>' +
+    escapeHtmlText(rest).replace(/\r?\n/g, '<br>');
+}
+
 function createBlockerStripeMarkup(outlookMode, stripeHeight){
   // Outlook/Word turns 3px colored cells into a "|" glyph — keep stripes live-only.
   if(outlookMode) return '';
@@ -6978,11 +7120,11 @@ function buildScopePointHtml(text, outlookMode, textStyle){
       '<tr>' +
       '<td width="14" valign="top" style="width:14px;color:#222222;font-weight:700;vertical-align:top;padding:0 6px 0 0;font-family:Arial,Helvetica,sans-serif;">&#8226;</td>' +
       '<td class="scope-text" valign="top" style="' + textStyleStr + 'vertical-align:top;padding:0;margin:0;">' +
-      formatBlockerPointHtml(text) + '</td></tr></table>';
+      formatScopePointHtml(text) + '</td></tr></table>';
   }
   return '<div class="scope-point">' +
     '<span class="scope-bullet" contenteditable="false" aria-hidden="true">&#8226;</span>' +
-    '<div class="scope-text e" contenteditable="true">' + formatBlockerPointHtml(text) + '</div></div>';
+    '<div class="scope-text e" contenteditable="true">' + formatScopePointHtml(text) + '</div></div>';
 }
 
 function getScopeTextStyle(body){
@@ -7087,6 +7229,8 @@ function bindScopeTextFields(root){
     });
     textEl.addEventListener('paste', handlePageOneFieldPaste);
     textEl.addEventListener('blur', function(){
+      var plain = (textEl.innerText || textEl.textContent || '').replace(/\u00a0/g, ' ');
+      textEl.innerHTML = formatScopePointHtml(plain);
       schedulePageOnePanelSync();
     });
   });
