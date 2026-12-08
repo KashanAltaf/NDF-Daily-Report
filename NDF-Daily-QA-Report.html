@@ -455,7 +455,7 @@
 <div class="toolbar no-copy">
   <h2>NDF Daily QA Report</h2>
   <button onclick="copyForOutlook()">Copy for Outlook</button>
-  <button class="outlook-draft" onclick="openOutlookDraft()">Download Outlook Draft</button>
+  <button class="outlook-draft" onclick="openOutlookDraft()">Save Outlook Draft</button>
   <button class="teams-copy" onclick="copyForTeams()">Copy for Teams</button>
   <button class="save" onclick="saveProgress(false)">Save Now</button>
   <button class="link-btn" onmousedown="prepareLinkModal(event)" onclick="openLinkModal()">Insert Link</button>
@@ -2620,6 +2620,95 @@ function downloadOutlookDraft(html){
   setTimeout(function(){ URL.revokeObjectURL(url); }, 2500);
 }
 
+function outlookDraftDb(){
+  return new Promise(function(resolve, reject){
+    var req = indexedDB.open('ndf-outlook-draft', 1);
+    req.onupgradeneeded = function(){
+      req.result.createObjectStore('handles');
+    };
+    req.onsuccess = function(){ resolve(req.result); };
+    req.onerror = function(){ reject(req.error); };
+  });
+}
+
+function readDraftHandle(){
+  return outlookDraftDb().then(function(db){
+    return new Promise(function(resolve, reject){
+      var tx = db.transaction('handles', 'readonly');
+      var get = tx.objectStore('handles').get('eml');
+      get.onsuccess = function(){ resolve(get.result || null); };
+      get.onerror = function(){ reject(get.error); };
+    });
+  });
+}
+
+function storeDraftHandle(handle){
+  return outlookDraftDb().then(function(db){
+    return new Promise(function(resolve, reject){
+      var tx = db.transaction('handles', 'readwrite');
+      tx.objectStore('handles').put(handle, 'eml');
+      tx.oncomplete = function(){ resolve(handle); };
+      tx.onerror = function(){ reject(tx.error); };
+    });
+  });
+}
+
+function pickDraftFile(){
+  return window.showSaveFilePicker({
+    suggestedName: 'QA Daily Report - NDF.eml',
+    types: [{ description: 'Outlook draft', accept: { 'message/rfc822': ['.eml'] } }]
+  });
+}
+
+function draftHandleWithPermission(handle){
+  var opts = { mode: 'readwrite' };
+  return handle.queryPermission(opts).then(function(state){
+    if(state === 'granted') return handle;
+    return handle.requestPermission(opts).then(function(next){
+      if(next !== 'granted'){
+        var denied = new Error('permission');
+        denied.name = 'AbortError';
+        throw denied;
+      }
+      return handle;
+    });
+  });
+}
+
+function writeDraftHandle(handle, html){
+  return handle.createWritable().then(function(writable){
+    var blob = new Blob([buildUnsentOutlookEml(html)], { type: 'message/rfc822' });
+    return writable.write(blob).then(function(){
+      return writable.close();
+    }, function(err){
+      return writable.abort().then(function(){ throw err; }, function(){ throw err; });
+    });
+  });
+}
+
+function saveOutlookDraftFile(html){
+  if(!window.showSaveFilePicker){
+    downloadOutlookDraft(html);
+    return Promise.resolve('downloaded');
+  }
+  return readDraftHandle().then(function(existing){
+    if(!existing){
+      return pickDraftFile().then(function(picked){
+        return storeDraftHandle(picked).then(function(){ return { handle: picked, mode: 'created' }; });
+      });
+    }
+    return draftHandleWithPermission(existing).then(function(handle){
+      return { handle: handle, mode: 'replaced' };
+    }, function(){
+      return pickDraftFile().then(function(picked){
+        return storeDraftHandle(picked).then(function(){ return { handle: picked, mode: 'created' }; });
+      });
+    });
+  }).then(function(saved){
+    return writeDraftHandle(saved.handle, html).then(function(){ return saved.mode; });
+  });
+}
+
 function openOutlookDraft(){
   var exp = buildOutlookExport();
   var html = exp.html;
@@ -2632,13 +2721,25 @@ function openOutlookDraft(){
     showToast('Report is too large to open in Outlook.');
     return;
   }
-  try {
-    downloadOutlookDraft(html);
-  } catch(err){
-    showToast('Could not download the Outlook draft.');
-    return;
-  }
-  showToast('Draft downloaded. Open the file and Outlook shows it unsent, with To, CC, and subject filled. It was not sent.');
+  saveOutlookDraftFile(html).then(function(mode){
+    if(mode === 'downloaded'){
+      showToast('Draft downloaded. Open the file and Outlook shows it unsent, with To, CC, and subject filled. It was not sent.');
+      return;
+    }
+    if(mode === 'created'){
+      showToast('Draft saved in the file you chose. Open it in Outlook. The next click replaces that same file. It was not sent.');
+      return;
+    }
+    showToast('Draft replaced in the same file. Open it in Outlook. It was not sent.');
+  }, function(err){
+    if(err && err.name === 'AbortError') return;
+    var locked = err && (err.name === 'NoModificationAllowedError' || /locked|in use|sharing/i.test(String(err.message || '')));
+    if(locked){
+      showToast('Close the draft already open in Outlook, then click the button again.');
+      return;
+    }
+    showToast('Could not save the Outlook draft.');
+  });
 }
 
 function wrapTeamsHtml(bodyHtml){
