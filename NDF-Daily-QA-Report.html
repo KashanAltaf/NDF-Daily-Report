@@ -1576,6 +1576,13 @@ function alignOutlookPageOneColumns(root){
   if(grewTracker !== null && Math.abs(delta) > 1){
     addBodySpace(grewTracker ? tracker : exec, grewTracker ? delta : -delta);
   }
+  // Outlook paints each of these spacer lines about 3px taller than the browser.
+  [exec, tracker].forEach(function(tbl){
+    [].forEach.call(tbl.rows, function(tr){
+      var have = readSpacer(tr);
+      if(have > 3) writeSpacer(tr, have - 3);
+    });
+  });
   if(measureStyle.parentNode) measureStyle.parentNode.removeChild(measureStyle);
 }
 
