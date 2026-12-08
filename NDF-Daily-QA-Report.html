@@ -1360,6 +1360,43 @@ function compactOutlookPageOnePanels(root){
 }
 
 /**
+ * Section titles must stay shrink-to-fit. Stretching them to the column width with
+ * table-layout:fixed splits the badge and the title, and Outlook clips the title.
+ */
+function fitOutlookSectionHeadings(root){
+  if(!root) return;
+  var seen = [];
+  root.querySelectorAll('.sec-num').forEach(function(numEl){
+    var tbl = numEl.closest('table');
+    if(!tbl || seen.indexOf(tbl) !== -1) return;
+    seen.push(tbl);
+    tbl.removeAttribute('width');
+    tbl.style.width = 'auto';
+    tbl.style.maxWidth = '100%';
+    tbl.style.minWidth = '0';
+    tbl.style.tableLayout = 'auto';
+    tbl.style.display = 'inline-table';
+    [].forEach.call(tbl.rows, function(tr){
+      [].forEach.call(tr.cells, function(td){
+        if(td.querySelector('.sec-num')){
+          td.setAttribute('width', '28');
+          td.style.width = '28px';
+          td.style.maxWidth = '28px';
+          td.style.whiteSpace = 'nowrap';
+          return;
+        }
+        var style = String(td.getAttribute('style') || '').replace(/white-space\s*:\s*nowrap\s*;?/gi, '');
+        if(style && style.charAt(style.length - 1) !== ';') style += ';';
+        td.setAttribute('style', style + 'white-space:normal;word-wrap:break-word;overflow-wrap:break-word;');
+        td.style.whiteSpace = 'normal';
+        td.style.width = 'auto';
+        td.style.maxWidth = 'none';
+      });
+    });
+  });
+}
+
+/**
  * Rebuild page-one as an Outlook-safe 2-column table.
  * Fixed attributes + inline styles only (Outlook Web strips &lt;style&gt; on paste).
  */
@@ -1415,9 +1452,11 @@ function rebuildOutlookPageOneTwoCol(root){
   rebuilt.appendChild(tr);
   grid.parentNode.replaceChild(rebuilt, grid);
 
-  // Force inner tables in each column to fill the 460px column
+  // Force inner tables in each column to fill the 460px column.
+  // Section headings stay shrink-to-fit; a fixed 460px split clips "Test Execution Summary".
   [tdLeft, tdRight].forEach(function(col){
     col.querySelectorAll('table').forEach(function(tbl){
+      if(tbl.querySelector && tbl.querySelector('.sec-num')) return;
       tbl.setAttribute('width', '460');
       tbl.style.width = '460px';
       tbl.style.maxWidth = '460px';
@@ -1425,6 +1464,7 @@ function rebuildOutlookPageOneTwoCol(root){
       tbl.style.tableLayout = 'fixed';
     });
   });
+  fitOutlookSectionHeadings(rebuilt);
 }
 
 function matchExportPanelHeights(root){
@@ -2118,6 +2158,7 @@ function copyForOutlook(){
         col.querySelectorAll('table').forEach(function(tbl){
           if(tbl.classList && tbl.classList.contains('blocker-point')) return;
           if(tbl.classList && tbl.classList.contains('scope-point')) return;
+          if(tbl.querySelector && tbl.querySelector('.sec-num')) return;
           tbl.setAttribute('width', '460');
           tbl.style.width = '460px';
           tbl.style.maxWidth = '460px';
@@ -2125,6 +2166,7 @@ function copyForOutlook(){
       });
     }
   }
+  fitOutlookSectionHeadings(clone);
   lockOutlookInnerTablePercent(clone.querySelector('#tblExecSummary'), ['75%', '25%']);
   lockOutlookInnerTablePercent(clone.querySelector('#tbl33'), ['32%', '12%', '56%']);
   wrapOutlookTrackerIdLinks(clone);
@@ -3540,7 +3582,8 @@ function isEnhancementEligibleIssue(issue){
   if(s === 'improvement') return type === 'bug' || type === 'task' || type === 'sub-task' || type === 'subtask';
   if(s === 'todo' && type === 'task') return true;
   if((s === 'createprdpr' || s === 'done') && type === 'task') return isIssueFixedToday(issue);
-  if(issue.verifiedOnUatToday && isIssueFixedToday(issue) && (type === 'task' || type === 'bug' || type === 'sub-task' || type === 'subtask')) return true;
+  // Verified bugs/subtasks stay in the defect log. Only Tasks move to Enhancements.
+  if(issue.verifiedOnUatToday && isIssueFixedToday(issue) && type === 'task') return true;
   if(isSalesPortalModule(issue) && isEnhancementTitledIssue(issue) && !isClosedJiraStatus(issue.status) && s !== 'canceled' && s !== 'cancelled') return true;
   return false;
 }
